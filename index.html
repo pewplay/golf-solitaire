@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Golf Solitaire</title>
+  <link rel="stylesheet" href="style.css">
+  <style>:root { --bg: #234d2c; --accent: #8bd450; }</style>
+</head>
+<body>
+  <main id="game-container">
+    <canvas id="game" aria-label="Golf Solitaire game area"></canvas>
+
+    <div class="topbar">
+      <button id="pause-btn" class="icon-btn" type="button" aria-label="Pause"></button>
+      <button id="mute-btn" class="icon-btn" type="button" aria-label="Mute"></button>
+    </div>
+
+    <!-- Menu / pausa / fine partita -->
+    <div id="overlay" class="overlay">
+      <div class="overlay-content">
+        <h1 id="overlay-title"></h1>
+        <p id="overlay-text"></p>
+        <div id="overlay-choices"></div>
+        <div id="overlay-buttons"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Percorsi SEMPRE relativi: il gioco viene pubblicato in /<nome-repo>/play/ -->
+  <script>window.PP_INFO = {"howToPlay": "Tap the bottom card of a column when it is one higher or one lower than the open card. When no card fits, tap the deck. When the deck is empty and no move is left, finish the hole: every card left counts as a stroke.", "controls": [{"input": "Tap / Click", "action": "Play a card or draw from the deck"}, {"input": "Space", "action": "Draw a card"}, {"input": "Z", "action": "Undo"}, {"input": "Esc / P", "action": "Pause"}], "tips": ["Count your options before drawing: a long run saves deck cards.", "Kings block the waste pile in classic rules, so play them last.", "Clear the tallest columns first to keep choices open.", "Cards left in the deck after clearing the table lower your score."]};</script>
+  <script src="kit.js"></script>
+  <script src="art.js"></script>
+  <script src="cards.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
+  "title": "Golf Solitaire",
+  "description": "Clear seven columns by playing cards one rank up or down, and finish each hole with as few strokes as possible. Free in your browser.",
+  "about": "Golf Solitaire turns a simple card game into a round of golf. Thirty-five cards are dealt face up in seven columns of five, and the rest form the deck. Your goal is to move as many cards as possible from the columns onto the open card at the bottom.\n\nYou can play the bottom card of any column if it is exactly one rank higher or lower than the open card, whatever the suit: a Nine on an Eight or a Ten, then an Eight again, and so on. When nothing fits, turn a new card from the deck. In the classic rules nothing can be played on a King, which makes them the cards to watch.\n\nEach deal is a hole. The cards left on the table are your strokes, and if you clear every column the cards still in the deck count as minus strokes. Play a quick single hole, a short course of three, or a full round of nine and try to beat your lowest total.",
+  "howToPlay": "Tap the bottom card of a column when it is one higher or one lower than the open card. When no card fits, tap the deck. When the deck is empty and no move is left, finish the hole: every card left counts as a stroke.",
+  "controls": [
+    {
+      "input": "Tap / Click",
+      "action": "Play a card or draw from the deck"
+    },
+    {
+      "input": "Space",
+      "action": "Draw a card"
+    },
+    {
+      "input": "Z",
+      "action": "Undo"
+    },
+    {
+      "input": "Esc / P",
+      "action": "Pause"
+    }
+  ],
+  "tips": [
+    "Count your options before drawing: a long run saves deck cards.",
+    "Kings block the waste pile in classic rules, so play them last.",
+    "Clear the tallest columns first to keep choices open.",
+    "Cards left in the deck after clearing the table lower your score."
+  ],
+  "faq": [
+    {
+      "question": "Is Golf Solitaire free to play?",
+      "answer": "Yes. It is free and runs in your browser with no download or account."
+    },
+    {
+      "question": "Why is a low score better?",
+      "answer": "Like in golf, each card left on the table is a stroke. Clearing all columns with cards still in the deck gives a score below zero."
+    },
+    {
+      "question": "What does the Easy rule change?",
+      "answer": "In Easy, Kings and Aces connect, so you can play an Ace on a King and a King on an Ace."
+    }
+  ],
+  "category": "Card",
+  "tags": [
+    "golf solitaire",
+    "solitaire",
+    "cards",
+    "patience",
+    "golf"
+  ],
+  "author": "PewPlay",
+  "playMode": "SinglePlayer",
+  "orientation": "any",
+  "cover": "cover.jpg",
+  "screenshots": [
+    "screenshots/1.jpg",
+    "screenshots/2.jpg",
+    "screenshots/3.jpg"
+  ],
+  "added": "2026-12-01",
+  "draft": false
+}
