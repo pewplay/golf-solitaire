@@ -1,36 +1,131 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#234d2c">
   <title>Golf Solitaire</title>
+  <script src="ui/pewplay-theme.js"></script>
+  <link rel="stylesheet" href="ui/pewplay-ui.css">
   <link rel="stylesheet" href="style.css">
-  <style>:root { --bg: #234d2c; --accent: #8bd450; }</style>
 </head>
 <body>
-  <main id="game-container">
-    <canvas id="game" aria-label="Golf Solitaire game area"></canvas>
+  <!-- Original PewPlay mark: three card columns, an open card and the
+       red flag on the green. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-golf" viewBox="0 0 100 100">
+        <rect width="100" height="100" rx="20" fill="#234d2c"/>
+        <ellipse cx="50" cy="86" rx="38" ry="9" fill="#8bd450" opacity=".55"/>
+        <rect x="12" y="18" width="20" height="29" rx="3.5" fill="#fffdf8"/>
+        <text x="15.5" y="31" font-family="system-ui,sans-serif" font-size="12" font-weight="800" fill="#1c1f2b">9</text>
+        <rect x="12" y="34" width="20" height="29" rx="3.5" fill="#fffdf8"/>
+        <text x="15.5" y="47" font-family="system-ui,sans-serif" font-size="12" font-weight="800" fill="#d2273f">8</text>
+        <rect x="38" y="18" width="20" height="29" rx="3.5" fill="#fffdf8"/>
+        <text x="41.5" y="31" font-family="system-ui,sans-serif" font-size="12" font-weight="800" fill="#d2273f">Q</text>
+        <rect x="38" y="34" width="20" height="29" rx="3.5" fill="#fffdf8"/>
+        <text x="41.5" y="47" font-family="system-ui,sans-serif" font-size="12" font-weight="800" fill="#1c1f2b">J</text>
+        <rect x="25" y="56" width="22" height="31" rx="3.5" fill="#fffdf8" stroke="#ffd54a" stroke-width="2.5"/>
+        <text x="28.5" y="70" font-family="system-ui,sans-serif" font-size="13" font-weight="800" fill="#1c1f2b">7</text>
+        <path d="M36 82c3.5-4 3.5-7 0-10-3.5 3-3.5 6 0 10z" fill="#1c1f2b"/>
+        <path d="M74 88V44" stroke="#f4f1ea" stroke-width="3" stroke-linecap="round"/>
+        <path d="M74 44l17 6-17 6z" fill="#e8413c"/>
+        <ellipse cx="74" cy="89" rx="7" ry="2.6" fill="#17351f"/>
+      </symbol>
+    </defs>
+  </svg>
 
-    <div class="topbar">
-      <button id="pause-btn" class="icon-btn" type="button" aria-label="Pause"></button>
-      <button id="mute-btn" class="icon-btn" type="button" aria-label="Mute"></button>
+  <main id="app">
+    <canvas id="game" role="img" aria-label="Golf Solitaire table: seven columns of five face-up cards, with the deck and the open card below. Tap a column card that is one rank higher or lower than the open card, or tap the deck to draw."></canvas>
+    <p id="sr-status" class="sr-only" aria-live="polite"></p>
+
+    <div id="hud" class="hidden">
+      <span id="hud-hole" class="chip">Hole 1 of 3</span>
+      <span id="hud-total" class="chip">Total 0</span>
+      <span id="hud-table" class="chip">35 on table</span>
     </div>
 
-    <!-- Menu / pausa / fine partita -->
-    <div id="overlay" class="overlay">
-      <div class="overlay-content">
-        <h1 id="overlay-title"></h1>
-        <p id="overlay-text"></p>
-        <div id="overlay-choices"></div>
-        <div id="overlay-buttons"></div>
+    <div id="corner" class="hidden">
+      <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+      </button>
+      <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <p id="msg" class="hidden" role="status"></p>
+
+    <nav id="bar" class="hidden" aria-label="Game actions">
+      <button id="btn-undo" class="bar-btn" type="button">Undo</button>
+      <button id="btn-hint" class="bar-btn" type="button">Hint</button>
+      <button id="btn-draw" class="bar-btn" type="button">Draw</button>
+      <button id="btn-finish" class="bar-btn" type="button" disabled>Finish hole</button>
+    </nav>
+
+    <section id="start" class="pp-start" aria-labelledby="start-title">
+      <div class="pp-start-inner">
+        <header class="pp-start-head">
+          <svg class="pp-icon" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-golf"/></svg>
+          <div>
+            <h1 id="start-title" class="pp-start-title">Golf Solitaire</h1>
+            <p class="pp-start-lead">Clear seven columns by playing cards one rank up or down. Each deal is a hole: fewer cards left means fewer strokes.</p>
+          </div>
+        </header>
+
+        <button id="btn-continue" class="pp-btn primary hidden" type="button">Continue round</button>
+
+        <div class="pp-modes">
+          <article class="pp-mode">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#2b6a35"/><ellipse cx="80" cy="76" rx="62" ry="11" fill="#8bd450" opacity=".5"/><rect x="18" y="14" width="24" height="34" rx="4" fill="#fffdf8"/><text x="22" y="29" font-family="system-ui,sans-serif" font-size="14" font-weight="800" fill="#1c1f2b">9</text><rect x="48" y="22" width="24" height="34" rx="4" fill="#fffdf8" stroke="#ffd54a" stroke-width="2.5"/><text x="52" y="37" font-family="system-ui,sans-serif" font-size="14" font-weight="800" fill="#d2273f">8</text><path d="M112 78V26" stroke="#f4f1ea" stroke-width="3" stroke-linecap="round"/><path d="M112 26l24 8-24 8z" fill="#e8413c"/><ellipse cx="112" cy="79" rx="8" ry="3" fill="#17351f"/></svg>
+            <h2 class="pp-mode-title">Quick</h2>
+            <p class="pp-mode-text">A single hole. Beat your lowest score.</p>
+            <button id="btn-course-0" class="pp-btn primary" type="button">Play 1 hole</button>
+          </article>
+          <article class="pp-mode">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#234d2c"/><ellipse cx="80" cy="78" rx="68" ry="10" fill="#8bd450" opacity=".45"/><g stroke="#f4f1ea" stroke-width="3" stroke-linecap="round"><path d="M38 76V34"/><path d="M80 76V24"/><path d="M122 76V34"/></g><path d="M38 34l20 7-20 7z" fill="#e8413c"/><path d="M80 24l20 7-20 7z" fill="#ffd54a"/><path d="M122 34l20 7-20 7z" fill="#4fb3ff"/><g fill="#17351f"><ellipse cx="38" cy="77" rx="7" ry="2.6"/><ellipse cx="80" cy="77" rx="7" ry="2.6"/><ellipse cx="122" cy="77" rx="7" ry="2.6"/></g></svg>
+            <h2 class="pp-mode-title">Short course</h2>
+            <p class="pp-mode-text">Three holes, total strokes count.</p>
+            <button id="btn-course-1" class="pp-btn primary" type="button">Play 3 holes</button>
+          </article>
+          <article class="pp-mode">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#17351f"/><rect x="24" y="14" width="112" height="62" rx="8" fill="#fffdf8"/><g font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#5f5f73" text-anchor="middle"><text x="38" y="30">1</text><text x="54" y="30">2</text><text x="70" y="30">3</text><text x="86" y="30">4</text><text x="102" y="30">5</text><text x="118" y="30">6</text></g><path d="M30 38h100" stroke="#e2e1e8" stroke-width="2"/><g font-family="system-ui,sans-serif" font-size="13" font-weight="800" fill="#234d2c" text-anchor="middle"><text x="38" y="55">4</text><text x="54" y="55">-2</text><text x="70" y="55">7</text><text x="86" y="55">1</text><text x="102" y="55">0</text><text x="118" y="55">…</text></g><path d="M126 76V52" stroke="#234d2c" stroke-width="2.5" stroke-linecap="round"/><path d="M126 52l14 5-14 5z" fill="#e8413c"/></svg>
+            <h2 class="pp-mode-title">Full round</h2>
+            <p class="pp-mode-text">Nine holes on the scorecard.</p>
+            <button id="btn-course-2" class="pp-btn primary" type="button">Play 9 holes</button>
+          </article>
+        </div>
+
+        <div class="rule-row">
+          <span id="rule-label" class="rule-label">Rules</span>
+          <div class="pp-seg" role="group" aria-labelledby="rule-label">
+            <button id="btn-rule-0" type="button" aria-pressed="true">Classic</button>
+            <button id="btn-rule-1" type="button" aria-pressed="false">Easy</button>
+          </div>
+          <span id="rule-desc" class="rule-desc">Nothing can be played on a King.</span>
+        </div>
+
+        <p id="record" class="pp-start-foot"></p>
+      </div>
+    </section>
+
+    <div id="overlay" class="pp-overlay hidden">
+      <div class="pp-panel" role="dialog" aria-labelledby="ov-name">
+        <div class="pp-head">
+          <svg class="pp-icon" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-golf"/></svg>
+          <div id="ov-title" class="pp-eyebrow"></div>
+          <h1 id="ov-name" class="pp-title">Golf Solitaire</h1>
+        </div>
+        <p id="ov-text" class="pp-text"></p>
+        <div id="actions" class="pp-actions">
+          <button id="ov-primary" class="pp-btn primary" type="button">Resume</button>
+          <button id="ov-secondary" class="pp-btn" type="button">Restart round</button>
+          <button id="ov-menu" class="pp-btn" type="button">Main menu</button>
+        </div>
       </div>
     </div>
   </main>
 
-  <!-- Percorsi SEMPRE relativi: il gioco viene pubblicato in /<nome-repo>/play/ -->
-  <script>window.PP_INFO = {"howToPlay": "Tap the bottom card of a column when it is one higher or one lower than the open card. When no card fits, tap the deck. When the deck is empty and no move is left, finish the hole: every card left counts as a stroke.", "controls": [{"input": "Tap / Click", "action": "Play a card or draw from the deck"}, {"input": "Space", "action": "Draw a card"}, {"input": "Z", "action": "Undo"}, {"input": "Esc / P", "action": "Pause"}], "tips": ["Count your options before drawing: a long run saves deck cards.", "Kings block the waste pile in classic rules, so play them last.", "Clear the tallest columns first to keep choices open.", "Cards left in the deck after clearing the table lower your score."]};</script>
-  <script src="kit.js"></script>
-  <script src="art.js"></script>
   <script src="cards.js"></script>
   <script src="game.js"></script>
 </body>

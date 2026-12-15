@@ -1,237 +1,749 @@
 // ================================================================
-//  GOLF SOLITAIRE — PewPlay
-//  @bg #234d2c
-//  @accent #8bd450
-//  @files art.js cards.js
-//  Sette colonne da cinque carte: gioca una carta sopra o sotto quella
-//  scoperta. Ogni mano è una buca; il punteggio è come a golf (meno è meglio).
+//  GOLF SOLITAIRE — PewPlay (originale PewPlay, revisionato 14/12/2026)
+//  Mantenuti: sette colonne da cinque carte, corsi Quick/Short/Full
+//  round (1/3/9 buche), regole Classic (niente sul Re) ed Easy
+//  (Re e Asso si collegano), punteggio a colpi (carte rimaste, o
+//  meno le carte nel mazzo se si libera tutto), undo illimitato,
+//  carte disegnate da codice (cards.js), chiavi vecchie
+//  golf-solitaire:course/rule/played/best-<corso>-<regola>/muted.
+//  Nuovi: guscio pp-start/pp-panel, tema chiaro/scuro, Continue con
+//  salvataggio automatico, Hint che cerca la catena più lunga,
+//  tastiera completa, mosse invalide spiegate, pausa vera.
 // ================================================================
 (function () {
   'use strict';
-  const { clamp, sfx, store, lerp, easeInOut } = PP;
-  const A = PP.art, C = window.Cards;
+  var C = window.Cards;
+  var $ = function (id) { return document.getElementById(id); };
+  var canvas = $('game'), ctx = canvas.getContext('2d');
+  var startEl = $('start'), overlayEl = $('overlay'), hudEl = $('hud'),
+      cornerEl = $('corner'), barEl = $('bar'), msgEl = $('msg'), srEl = $('sr-status');
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const GAME_ID = 'golf-solitaire';
-  const COURSES = [
-    { label: 'Quick', desc: 'A single hole', holes: 1 },
-    { label: 'Short', desc: 'Three holes', holes: 3 },
-    { label: 'Full round', desc: 'Nine holes, total strokes', holes: 9 },
+  var COURSES = [
+    { label: 'Quick', holes: 1 },
+    { label: 'Short course', holes: 3 },
+    { label: 'Full round', holes: 9 }
   ];
-  const RULES = ['Classic', 'Easy'];
-  const FELT = '#2b6a35', BACK = '#1f5f8f';
+  var RULES = ['Classic', 'Easy'];
+  var BACK = '#1f5f8f';
 
-  let course = 1, rule = 0;
-  let cols, stock, waste, hole, card, time, history, flying, between, total;
-  let geo = {}, btns = {};
+  // ── salvataggi (prefisso gioco; vecchie chiavi intatte) ──
+  var store = {
+    get: function (k, fb) {
+      try { var v = localStorage.getItem('golf-solitaire:' + k); return v === null ? fb : JSON.parse(v); }
+      catch (e) { return fb; }
+    },
+    set: function (k, v) { try { localStorage.setItem('golf-solitaire:' + k, JSON.stringify(v)); } catch (e) { /* pieno */ } },
+    del: function (k) { try { localStorage.removeItem('golf-solitaire:' + k); } catch (e) { /* ok */ } }
+  };
+  var muted = !!store.get('muted', false);
 
-  function deal() {
-    const deck = [];
-    for (let s = 0; s < 4; s++) for (let k = 1; k <= 13; k++) deck.push({ r: k, s });
-    PP.shuffle(deck);
-    cols = Array.from({ length: 7 }, (_, i) => deck.slice(i * 5, i * 5 + 5));
+  // ── audio da codice ──
+  var ac = null;
+  function tone(freq, dur, type, vol, slideTo) {
+    if (muted) return;
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+      o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+      g.gain.setValueAtTime(vol || 0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur);
+    } catch (e) { /* niente audio */ }
+  }
+  function winSound() { [523, 659, 784, 1047].forEach(function (f, i) { setTimeout(function () { tone(f, 0.22, 'triangle', 0.1); }, i * 120); }); }
+
+  // ── stato ──
+  var course = 1, rule = 0;
+  var cols, stock, waste, card, total, time, history, flying, particles;
+  var between = false, pendingNext = false;
+  var state = 'menu'; // menu | playing | paused | over
+  var geo = { cw: 60, ch: 84, gap: 6, step: 25, x0: 8, y0: 70, side: false, stock: { x: 0, y: 0 }, waste: { x: 0, y: 0 } };
+  var W = 0, H = 0;
+  var hintMark = null, msgTimer = 0, cursorCol = 0, kbActive = false;
+  var suppressSave = false;
+
+  var SUITS = ['spades', 'hearts', 'diamonds', 'clubs'];
+  var RANKS = ['', 'Ace', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'Jack', 'Queen', 'King'];
+  var cardName = function (c) { return RANKS[c.r] + ' of ' + SUITS[c.s]; };
+  var fmt = function (s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+  var clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
+
+  function shuffle(deck, rand) {
+    var r = rand || Math.random;
+    for (var i = deck.length - 1; i > 0; i--) {
+      var j = Math.floor(r() * (i + 1)), t = deck[i]; deck[i] = deck[j]; deck[j] = t;
+    }
+    return deck;
+  }
+  function deal(rand) {
+    var deck = [], s, k;
+    for (s = 0; s < 4; s++) for (k = 1; k <= 13; k++) deck.push({ r: k, s: s });
+    shuffle(deck, rand);
+    cols = [];
+    for (var i = 0; i < 7; i++) cols.push(deck.slice(i * 5, i * 5 + 5));
     stock = deck.slice(35);
     waste = [stock.pop()];
-    history = []; flying = [];
+    history = []; flying = []; particles = []; hintMark = null;
+    between = false; pendingNext = false;
   }
-  function start() {
-    hole = 0; card = []; total = 0; time = 0; between = false;
+
+  // ── regole (originali) ──
+  function fits(a, b) {
+    if (!a || !b) return false;
+    var d = Math.abs(a.r - b.r);
+    return d === 1 || (rule === 1 && d === 12);
+  }
+  var top = function () { return waste[waste.length - 1]; };
+  var colTop = function (i) { return cols[i][cols[i].length - 1]; };
+  var left = function () { return cols.reduce(function (n, c) { return n + c.length; }, 0); };
+  function playable() {
+    var out = [];
+    for (var i = 0; i < 7; i++) if (cols[i].length && fits(colTop(i), top())) out.push(i);
+    return out;
+  }
+  var holeScore = function () { return left() ? left() : -stock.length; };
+  var canFinish = function () { return state === 'playing' && !between && !stock.length && !playable().length && left() > 0; };
+
+  function freshRound(newCourse, countPlayed) {
+    course = newCourse;
+    store.set('course', course); store.set('rule', rule);
+    card = []; total = 0; time = 0;
     deal();
-    store.set('played', store.get('played', 0) + 1);
+    if (countPlayed) store.set('played', store.get('played', 0) + 1);
+    enterGame();
+    save();
+    announce(COURSES[course].label + ', ' + RULES[rule] + ' rules. Hole 1 of ' + COURSES[course].holes +
+      '. Open card ' + cardName(top()) + '. ' + playable().length + ' cards can play.');
+  }
+  function enterGame() {
+    state = 'playing';
+    startEl.classList.add('hidden'); overlayEl.classList.add('hidden');
+    hudEl.classList.remove('hidden'); cornerEl.classList.remove('hidden'); barEl.classList.remove('hidden');
+    cursorCol = 0; kbActive = false;
+    layout(); updateHud();
   }
 
-  const fits = (a, b) => { if (!b) return false; const d = Math.abs(a.r - b.r); return d === 1 || (rule === 1 && d === 12); };
-  const top = () => waste[waste.length - 1];
-  const left = () => cols.reduce((n, c) => n + c.length, 0);
-  const playable = () => cols.map((c, i) => i).filter(i => cols[i].length && fits(cols[i][cols[i].length - 1], top()));
-  const holeScore = () => (left() ? left() : -stock.length);
+  // ── salvataggio automatico / Continue ──
+  var pack = function (c) { return c ? [c.r, c.s] : null; };
+  var packPile = function (p) { return p.map(pack); };
+  function save() {
+    if (suppressSave || !cols || state === 'menu') return;
+    store.set('save', {
+      course: course, rule: rule, card: card.slice(), total: total,
+      time: Math.floor(time), pendingNext: pendingNext,
+      cols: cols.map(packPile), stock: packPile(stock), waste: packPile(waste),
+      history: history.map(function (s) {
+        return { cols: s.cols.map(packPile), stock: packPile(s.stock), waste: packPile(s.waste) };
+      })
+    });
+  }
+  function loadSave() {
+    var sv = store.get('save', null);
+    if (!sv || !sv.cols || sv.cols.length !== 7 || !sv.waste || !sv.waste.length) return null;
+    return sv; // il salvataggio si cancella solo a giro finito
+  }
+  function continueGame() {
+    var sv = loadSave(); if (!sv) return;
+    var un = function (a) { return a ? { r: a[0], s: a[1] } : null; };
+    var unPile = function (p) { return p.map(un); };
+    course = sv.course; rule = sv.rule;
+    card = sv.card || []; total = sv.total || 0; time = sv.time || 0;
+    cols = sv.cols.map(unPile); stock = unPile(sv.stock); waste = unPile(sv.waste);
+    history = (sv.history || []).map(function (s) {
+      return { cols: s.cols.map(unPile), stock: unPile(s.stock), waste: unPile(s.waste) };
+    });
+    flying = []; particles = []; hintMark = null; between = false;
+    pendingNext = !!sv.pendingNext;
+    if (pendingNext) deal();
+    enterGame();
+    save();
+    announce('Continued the ' + COURSES[course].label + ': hole ' + (card.length + 1) +
+      ' of ' + COURSES[course].holes + ', total ' + total + '. Open card ' + cardName(top()) + '.');
+  }
 
-  function snapshot() { return { cols: cols.map(c => c.slice()), stock: stock.slice(), waste: waste.slice() }; }
-  function undo() {
-    const s = history.pop(); if (!s || between) return;
-    ({ cols, stock, waste } = s); flying = [];
-    sfx.tone(420, 0.08, 'sine', 0.08, 300);
+  function snapshot() {
+    return { cols: cols.map(function (c) { return c.slice(); }), stock: stock.slice(), waste: waste.slice() };
+  }
+  function neededRanks() {
+    var r = top().r, out = [];
+    if (r > 1) out.push(RANKS[r - 1]);
+    else if (rule === 1) out.push('King');
+    if (r < 13) out.push(RANKS[r + 1]);
+    else if (rule === 1) out.push('Ace');
+    return out;
+  }
+  function afterMove(verb) {
+    hintMark = null;
+    updateHud(); save();
+    if (left() === 0) { endHole(); return; }
+    var pl = playable();
+    if (!stock.length && !pl.length) {
+      showMsg('No moves left. Finish the hole for ' + left() + (left() === 1 ? ' stroke.' : ' strokes.'));
+      announce('No moves left. Finish the hole for ' + left() + ' strokes.');
+    } else {
+      announce(verb + ' Open card ' + cardName(top()) + '. ' +
+        (pl.length ? pl.length + (pl.length === 1 ? ' card can play.' : ' cards can play.')
+                   : 'Nothing fits: draw from the deck (' + stock.length + ' left).'));
+    }
   }
   function play(i) {
+    if (state !== 'playing' || between) return false;
+    if (!cols[i].length) { showMsg('Column ' + (i + 1) + ' is already clear.'); return false; }
+    var c = colTop(i);
+    if (!fits(c, top())) {
+      tone(170, 0.06, 'square', 0.04);
+      if (top().r === 13 && rule === 0) showMsg(cardName(c) + ' cannot go on a King: in Classic rules only a Queen fits (Aces connect only in Easy).');
+      else showMsg(cardName(c) + ' cannot go on ' + cardName(top()) + ': play a ' + neededRanks().join(' or a ') + '.');
+      return false;
+    }
     history.push(snapshot());
-    const c = cols[i].pop(), p = cardPos(i, cols[i].length);
+    cols[i].pop();
+    var p = cardPos(i, cols[i].length);
     waste.push(c);
-    flying.push({ card: c, x: p.x, y: p.y, tx: geo.waste.x, ty: geo.waste.y, t: 0 });
-    sfx.tone(560 + Math.random() * 60, 0.05, 'triangle', 0.1);
-    if (!left()) { PP.floatText('Hole in one!', PP.W / 2, geo.y0 + geo.ch, '#ffe08a', 24); endHole(); }
+    if (!reduced) flying.push({ card: c, x: p.x, y: p.y, tx: geo.waste.x, ty: geo.waste.y, t: 0 });
+    tone(560 + Math.random() * 60, 0.05, 'triangle', 0.09);
+    afterMove('Played ' + cardName(c) + ' from column ' + (i + 1) + '.');
+    return true;
   }
   function draw1() {
-    if (!stock.length || between) { sfx.tone(160, 0.08, 'square', 0.05); return; }
+    if (state !== 'playing' || between) return false;
+    if (!stock.length) {
+      tone(160, 0.08, 'square', 0.04);
+      showMsg(playable().length ? 'The deck is empty: play what fits.' : 'The deck is empty and nothing fits. Finish the hole.');
+      return false;
+    }
     history.push(snapshot());
-    const c = stock.pop();
+    var c = stock.pop();
     waste.push(c);
-    flying.push({ card: c, x: geo.stock.x, y: geo.stock.y, tx: geo.waste.x, ty: geo.waste.y, t: 0, flip: true });
-    sfx.tone(320, 0.04, 'triangle', 0.07);
+    if (!reduced) flying.push({ card: c, x: geo.stock.x, y: geo.stock.y, tx: geo.waste.x, ty: geo.waste.y, t: 0, flip: true });
+    tone(320, 0.04, 'triangle', 0.07);
+    afterMove('Drew ' + cardName(c) + '.');
+    return true;
+  }
+  function undo() {
+    if (state !== 'playing' || between) return;
+    var s = history.pop();
+    if (!s) { showMsg('Nothing to undo yet.'); return; }
+    cols = s.cols; stock = s.stock; waste = s.waste;
+    flying = []; hintMark = null;
+    tone(420, 0.08, 'sine', 0.08, 300);
+    updateHud(); save();
+    announce('Move undone. Open card ' + cardName(top()) + ', ' + stock.length + ' in the deck.');
   }
 
   function endHole() {
+    if (between) return;
     between = true;
-    const sc = holeScore();
+    var sc = holeScore();
     card.push(sc); total += sc;
-    const holes = COURSES[course].holes;
-    if (card.length >= holes) return finish();
-    PP.state = 'over';
-    setTimeout(() => {
-      PP.menu({
-        kind: 'over', title: `Hole ${card.length} done`,
-        score: { value: sc, label: sc === 1 ? 'stroke' : 'strokes' },
-        text: sc <= 0 ? 'Cleared! Cards left in the deck count as minus strokes.' : `${sc} card${sc === 1 ? '' : 's'} left on the table.`,
-        stats: [{ label: 'Total', value: total }, { label: 'Holes left', value: holes - card.length }],
-        buttons: [{ label: 'Next hole', primary: true, onClick: () => { PP.hideMenu(); PP.state = 'playing'; between = false; deal(); } }, { label: 'Menu', onClick: PP.showMain }],
-      });
-    }, 900);
+    var holes = COURSES[course].holes;
+    updateHud();
+    if (card.length >= holes) { finish(sc); return; }
+    pendingNext = true;
+    save();
+    state = 'over';
+    if (sc <= 0) { winSound(); burst(); }
+    setTimeout(function () {
+      showPanel('Hole ' + card.length + ' done', 'Golf Solitaire',
+        (sc <= 0 ? 'Cleared the table! Cards left in the deck count as minus strokes.\n'
+                 : sc + (sc === 1 ? ' card' : ' cards') + ' left on the table.\n') +
+        'Hole score: ' + sc + ' · Total: ' + total + ' · Holes left: ' + (holes - card.length),
+        'Next hole', function () {
+          deal(); enterGame(); save();
+          announce('Hole ' + (card.length + 1) + ' of ' + holes + '. Open card ' + cardName(top()) + '.');
+        },
+        'Main menu', toMenu);
+    }, reduced ? 60 : 900);
+    announce('Hole ' + card.length + ' done: ' + sc + ' strokes. Total ' + total + '.');
   }
-  function finish() {
-    const key = `best-${course}-${rule}`, b = store.get(key, null);
-    const rec = b === null || total < b;
+  function finish(lastScore) {
+    state = 'over';
+    store.del('save');
+    var key = 'best-' + course + '-' + rule, b = store.get(key, null);
+    var rec = b === null || total < b;
     if (rec) store.set(key, total);
-    if (total <= 0 || rec) { sfx.win(); PP.burst(PP.W / 2, PP.H * 0.3, ['#8bd450', '#fff', '#ffe08a'], 60, 420, 5, 1.4, 300); } else sfx.lose();
-    PP.game.overDelay = 1100;
-    PP.result({ title: COURSES[course].holes > 1 ? 'Round complete' : 'Hole complete', score: total, label: 'strokes — lower is better', record: rec && b !== null,
-      best: rec ? total : b, stats: COURSES[course].holes > 1 ? [{ label: 'Card', value: card.join(' · ') }] : [{ label: 'Time', value: fmt(time) }] });
+    if (total <= 0 || (rec && b !== null)) { winSound(); burst(); }
+    else tone(330, 0.25, 'triangle', 0.08, 220);
+    var holes = COURSES[course].holes;
+    setTimeout(function () {
+      showPanel(
+        rec && b !== null ? 'New best score!' : (holes > 1 ? 'Round complete' : 'Hole complete'),
+        'Golf Solitaire',
+        'Total: ' + total + ' strokes — lower is better.\n' +
+        (holes > 1 ? 'Scorecard: ' + card.join(' · ') + '\n' : '') +
+        'Time: ' + fmt(time) + ' · Best (' + COURSES[course].label + ', ' + RULES[rule] + '): ' + (rec ? total : b) +
+        (b === null ? ' (first score on this course)' : ''),
+        'Play again', function () { freshRound(course, true); },
+        'Main menu', toMenu);
+    }, reduced ? 60 : 1000);
+    announce('Round complete: ' + total + ' strokes.' + (rec && b !== null ? ' New best score!' : ''));
+    updateHud();
   }
-  const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-
-  // ── GEOMETRIA ───────────────────────────────────
-  function layout() {
-    const W = PP.W, H = PP.H, top = 62, pad = 10;
-    const side = W / H > 1.7;               // telefono in orizzontale: mazzo a lato
-    const st = W / H < 0.8 ? 0.4 : 0.3;
-    let cw;
-    if (side) cw = Math.min((W - pad * 2) / (7.4 + 1.6), (H - top - pad) / (1.4 * (1 + 4 * st)), 104);
-    else cw = Math.min((W - pad * 2) / 7.3, (H - top - pad - 24) / (1.4 * (1 + 4 * st) + 1.4 * 1.35), 104);
-    const ch = cw * 1.4;
-    const avail = side ? W - pad * 2 - cw * 1.6 : W - pad * 2;
-    const gap = (Math.min(avail, cw * 9) - cw * 7) / 6;
-    const tw = cw * 7 + gap * 6, th = ch * (1 + 4 * st);
-    if (side) {
-      const x0 = pad + cw * 1.6 + (avail - tw) / 2, y0 = top + Math.max(0, (H - top - pad - th) / 2);
-      geo = { cw, ch, gap, step: ch * st, x0, y0, side, stock: { x: pad + cw * 0.2, y: y0 }, waste: { x: pad + cw * 0.2, y: y0 + ch * 1.3 } };
-      return;
-    }
-    const y0 = top + Math.max(0, (H - top - pad - th - ch * 1.45) / 2);
-    const by = y0 + th + ch * 0.3;
-    geo = { cw, ch, gap, step: ch * st, x0: (W - tw) / 2, y0, stock: { x: W / 2 - cw * 1.35, y: by }, waste: { x: W / 2 + cw * 0.35, y: by } };
+  function burst() {
+    if (reduced) return;
+    for (var i = 0; i < 60; i++) particles.push({
+      x: W / 2, y: H * 0.32, vx: (Math.random() - 0.5) * 520, vy: -Math.random() * 420 - 60,
+      life: 1.3 + Math.random(), col: ['#8bd450', '#ffffff', '#ffd54a', '#ff6b8b'][i % 4]
+    });
   }
-  const cardPos = (i, k) => ({ x: geo.x0 + i * (geo.cw + geo.gap), y: geo.y0 + k * geo.step });
 
-  function draw(ctx, W, H) {
-    layout();
-    A.table(ctx, W, H, FELT, { material: 'grass', scale: 0.6 });
-    if (!cols) { A.grain(ctx, W, H, 0.05); return; }
-    const { cw, ch } = geo;
-    // "green" chiaro attorno al mazzo, come una buca
-    const gp = geo.waste;
-    ctx.save(); ctx.globalAlpha = 0.18; ctx.fillStyle = '#c9f29b';
-    ctx.beginPath(); if (geo.side) ctx.ellipse(gp.x + cw / 2, gp.y, cw * 1.1, ch * 1.5, 0, 0, Math.PI * 2); else ctx.ellipse(W / 2, gp.y + ch / 2, cw * 2.6, ch * 0.85, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-    const playing = PP.state === 'playing' && !between;
-    const pl = playing && !flying.length ? playable() : [];
-    cols.forEach((col, i) => col.forEach((c, k) => {
-      const p = cardPos(i, k), topCard = k === col.length - 1;
-      C.face(ctx, p.x, p.y, cw, ch, c, null, playing && topCard ? 0 : (playing ? 0.1 : 0));
-    }));
-    // mazzo
-    const sp = geo.stock;
-    if (stock.length) {
-      const n = Math.min(4, Math.ceil(stock.length / 4));
-      for (let k = n - 1; k >= 0; k--) C.back(ctx, sp.x - k * 1.6, sp.y - k * 1.6, cw, ch, BACK);
-      if (playing && !pl.length && !flying.length && Math.sin(PP.time * 4) > 0) { ctx.strokeStyle = '#ffe08a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(sp.x - 3, sp.y - 3, cw + 6, ch + 6, cw * 0.1); ctx.stroke(); }
-    } else C.slot(ctx, sp.x, sp.y, cw, ch, '');
-    PP.text(`${stock.length} in deck`, sp.x + cw / 2, sp.y + ch + (geo.side ? 9 : 12), Math.max(10, cw * 0.15), 'rgba(255,255,255,.65)', 'center', 700);
-    const wp = geo.waste, shown = waste.length - flying.length;
-    if (shown > 1) C.face(ctx, wp.x - 2, wp.y - 1, cw, ch, waste[shown - 2]);
-    if (shown > 0) C.face(ctx, wp.x, wp.y, cw, ch, waste[shown - 1]);
-    for (const f of flying) {
-      const t = easeInOut(clamp(f.t, 0, 1));
-      const x = lerp(f.x, f.tx, t), y = lerp(f.y, f.ty, t) - Math.sin(t * Math.PI) * 30;
-      ctx.save(); ctx.translate(x + cw / 2, y + ch / 2);
-      if (f.flip) { const k = Math.abs(Math.cos(t * Math.PI)); ctx.scale(Math.max(0.05, k), 1); if (t < 0.5) C.back(ctx, -cw / 2, -ch / 2, cw, ch, BACK); else C.face(ctx, -cw / 2, -ch / 2, cw, ch, f.card); }
-      else C.face(ctx, -cw / 2, -ch / 2, cw, ch, f.card);
-      ctx.restore();
-    }
-    PP.drawFx();
-    // tabellone delle buche
-    const holes = COURSES[course].holes;
-    PP.text(`Hole ${Math.min(card.length + 1, holes)} of ${holes}`, 14, 22, 17, '#fff', 'left', 850);
-    PP.text(`Total ${total} · on table ${left()}${rule ? ' · Easy' : ''}`, 14, 43, 11.5, 'rgba(255,255,255,.72)', 'left', 650);
-    if (holes > 1 && W > 520) {
-      const bw = 26, x0 = W / 2 - (holes * bw) / 2;
-      for (let h = 0; h < holes; h++) {
-        const x = x0 + h * bw, cur = h === card.length;
-        ctx.fillStyle = cur ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.roundRect(x + 2, 12, bw - 4, 34, 6); ctx.fill();
-        PP.text(`${h + 1}`, x + bw / 2, 21, 9, 'rgba(255,255,255,.55)', 'center', 700);
-        PP.text(h < card.length ? `${card[h]}` : '–', x + bw / 2, 36, 13, h < card.length ? '#fff' : 'rgba(255,255,255,.35)', 'center', 800);
+  // ── hint: catena più lunga senza pescare ──
+  function bestChain() {
+    var heights = cols.map(function (c) { return c.length; });
+    var best = [], nodes = 0;
+    function dfs(hs, rank, path, leftCards) {
+      if (path.length > best.length) best = path.slice();
+      if (++nodes > 60000) return;
+      if (path.length + leftCards <= best.length) return;
+      var moves = [];
+      for (var i = 0; i < 7; i++) {
+        if (!hs[i]) continue;
+        var c = cols[i][hs[i] - 1];
+        var d = Math.abs(c.r - rank);
+        if (d === 1 || (rule === 1 && d === 12)) moves.push(i);
+      }
+      moves.sort(function (a, b) { return hs[b] - hs[a]; });
+      for (var m = 0; m < moves.length; m++) {
+        var i2 = moves[m], c2 = cols[i2][hs[i2] - 1];
+        hs[i2]--; path.push(i2);
+        dfs(hs, c2.r, path, leftCards - 1);
+        path.pop(); hs[i2]++;
+        if (nodes > 60000) return;
       }
     }
-    let bx = W - 110 - 72; if (bx < 170) bx = W - 110 - 72;
-    btns.undo = A.button(ctx, bx, 9, 72, 38, 'Undo', { disabled: !history.length || between });
-    btns.end = !stock.length && !pl.length && playing && !flying.length ? A.button(ctx, geo.side ? W - 160 : W / 2 - 70, geo.side ? PP.H - 52 : Math.min(PP.H - 50, geo.stock.y + ch + 26), 140, 40, 'Finish hole', { primary: true, color: '#8bd450' }) : null;
-    A.grain(ctx, W, H, 0.045);
+    dfs(heights, top().r, [], left());
+    return best;
+  }
+  function showHint() {
+    if (state !== 'playing' || between) return;
+    var chain = bestChain();
+    if (chain.length) {
+      var i = chain[0], c = colTop(i);
+      hintMark = { col: i, until: performance.now() + 4500 };
+      var text = 'Hint: play ' + cardName(c) + ' from column ' + (i + 1) + ' on ' + cardName(top()) +
+        (chain.length > 1 ? ' — a run of ' + chain.length + ' cards is possible from there.'
+                          : ' — it is the only card that fits.');
+      showMsg(text); announce(text);
+      tone(880, 0.07, 'sine', 0.06);
+    } else if (stock.length) {
+      hintMark = { draw: true, until: performance.now() + 4500 };
+      var t2 = top().r === 13 && rule === 0
+        ? 'Hint: only a Queen fits on a King, and none is open. Draw a card (' + stock.length + ' left).'
+        : 'Hint: nothing fits on ' + cardName(top()) + '. Draw a card (' + stock.length + ' left).';
+      showMsg(t2); announce(t2);
+      tone(880, 0.07, 'sine', 0.06);
+    } else {
+      var t3 = 'Hint: no moves left. Finish the hole for ' + left() + (left() === 1 ? ' stroke.' : ' strokes.');
+      showMsg(t3); announce(t3);
+    }
   }
 
-  // ── INPUT ───────────────────────────────────────
-  const inCard = (p, q) => p.x >= q.x && p.x <= q.x + geo.cw && p.y >= q.y && p.y <= q.y + geo.ch;
-  function pointerDown(p) {
-    if (between) return;
-    if (A.hit(p, btns.undo)) return undo();
-    if (A.hit(p, btns.end)) return endHole();
-    if (inCard(p, geo.stock)) return draw1();
-    for (let i = 0; i < 7; i++) {
-      const col = cols[i]; if (!col.length) continue;
-      const q = cardPos(i, col.length - 1);
+  // ── geometria (originale, con spazio per HUD e barra azioni) ──
+  function layout() {
+    var topPad = 64, bottomPad = 86, pad = 10;
+    var side = W / H > 1.7;               // telefono in orizzontale: mazzo a lato
+    var st = W / H < 0.8 ? 0.4 : 0.3;
+    var cw;
+    if (side) cw = Math.min((W - pad * 2) / 9.0, (H - topPad - bottomPad) / (1.4 * (1 + 4 * st)), 104);
+    else cw = Math.min((W - pad * 2) / 7.3, (H - topPad - bottomPad) / (1.4 * (1 + 4 * st) + 1.4 * 1.35), 104);
+    cw = Math.max(28, cw);
+    var ch = cw * 1.4;
+    var avail = side ? W - pad * 2 - cw * 1.6 : W - pad * 2;
+    var gap = (Math.min(avail, cw * 9) - cw * 7) / 6;
+    var tw = cw * 7 + gap * 6, th = ch * (1 + 4 * st);
+    if (side) {
+      var x0 = pad + cw * 1.6 + (avail - tw) / 2;
+      var y0 = topPad + Math.max(0, (H - topPad - bottomPad - th) / 2);
+      geo = { cw: cw, ch: ch, gap: gap, step: ch * st, x0: x0, y0: y0, side: true,
+              stock: { x: pad + cw * 0.2, y: y0 }, waste: { x: pad + cw * 0.2, y: y0 + ch * 1.18 } };
+      return;
+    }
+    var y1 = topPad + Math.max(0, (H - topPad - bottomPad - th - ch * 1.45) / 2);
+    var by = y1 + th + ch * 0.3;
+    geo = { cw: cw, ch: ch, gap: gap, step: ch * st, x0: (W - tw) / 2, y0: y1, side: false,
+            stock: { x: W / 2 - cw * 1.35, y: by }, waste: { x: W / 2 + cw * 0.35, y: by } };
+  }
+  var cardPos = function (i, k) { return { x: geo.x0 + i * (geo.cw + geo.gap), y: geo.y0 + k * geo.step }; };
+
+  function resize() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    layout();
+  }
+  window.addEventListener('resize', resize);
+
+  // ── disegno ──
+  function outline(x, y, w, h, col, dash) {
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(x - 3, y - 3, w + 6, h + 6, geo.cw * 0.11);
+    ctx.lineWidth = 3; ctx.strokeStyle = col;
+    if (dash) ctx.setLineDash([7, 5]);
+    ctx.stroke(); ctx.restore();
+  }
+  function flag(x, y, s) {
+    ctx.save();
+    ctx.strokeStyle = '#f4f1ea'; ctx.lineWidth = Math.max(2, s * 0.05); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - s); ctx.stroke();
+    ctx.fillStyle = '#e8413c';
+    ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x + s * 0.55, y - s * 0.82); ctx.lineTo(x, y - s * 0.64); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.beginPath(); ctx.ellipse(x, y + 2, s * 0.22, s * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  function draw() {
+    var light = document.documentElement.getAttribute('data-theme') === 'light';
+    var g = ctx.createRadialGradient(W / 2, H * 0.38, 20, W / 2, H / 2, Math.max(W, H) * 0.85);
+    if (light) { g.addColorStop(0, '#4a9a58'); g.addColorStop(1, '#2b6a35'); }
+    else { g.addColorStop(0, '#2b6a35'); g.addColorStop(1, '#17351f'); }
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    // strisce da fairway
+    ctx.save(); ctx.globalAlpha = light ? 0.07 : 0.09; ctx.fillStyle = '#ffffff';
+    var bw = Math.max(46, W / 14);
+    for (var bx = 0; bx < W; bx += bw * 2) ctx.fillRect(bx, 0, bw, H);
+    ctx.restore();
+    if (!cols) return;
+    layout();
+    var cw = geo.cw, ch = geo.ch, i, k;
+    // "green" chiaro attorno alla carta scoperta, come una buca
+    var gp = geo.waste;
+    ctx.save(); ctx.globalAlpha = 0.2; ctx.fillStyle = '#c9f29b';
+    ctx.beginPath();
+    if (geo.side) ctx.ellipse(gp.x + cw / 2, gp.y + ch / 2, cw * 1.05, ch * 1.35, 0, 0, Math.PI * 2);
+    else ctx.ellipse(W / 2, gp.y + ch / 2, cw * 2.6, ch * 0.85, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.restore();
+
+    var playing = state === 'playing' && !between;
+    var pl = playing ? playable() : [];
+    for (i = 0; i < 7; i++) {
+      var col = cols[i];
+      if (!col.length) {
+        var ep = cardPos(i, 0);
+        C.slot(ctx, ep.x, ep.y, cw, ch, '');
+        flag(ep.x + cw / 2, ep.y + ch * 0.72, ch * 0.42);
+      }
+      for (k = 0; k < col.length; k++) {
+        var p = cardPos(i, k), isTop = k === col.length - 1;
+        C.face(ctx, p.x, p.y, cw, ch, col[k], null, playing && !isTop ? 0.1 : 0);
+      }
+    }
+    // mazzo
+    var sp = geo.stock;
+    if (stock.length) {
+      var n = Math.min(4, Math.ceil(stock.length / 4));
+      for (k = n - 1; k >= 0; k--) C.back(ctx, sp.x - k * 1.6, sp.y - k * 1.6, cw, ch, BACK);
+      if (playing && !pl.length && (reduced || Math.sin(performance.now() / 250) > 0)) outline(sp.x, sp.y, cw, ch, '#ffe08a');
+    } else C.slot(ctx, sp.x, sp.y, cw, ch, '');
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    ctx.font = '700 ' + Math.max(10, cw * 0.15) + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (geo.side) ctx.fillText(stock.length + ' in deck', sp.x + cw / 2, sp.y - 12);
+    else ctx.fillText(stock.length + ' in deck', sp.x + cw / 2, sp.y + ch + 13);
+    ctx.restore();
+    // carta scoperta (quelle in volo non sono ancora arrivate)
+    var wp = geo.waste, shown = waste.length - flying.length;
+    if (shown > 1) C.face(ctx, wp.x - 2, wp.y - 1, cw, ch, waste[shown - 2]);
+    if (shown > 0) C.face(ctx, wp.x, wp.y, cw, ch, waste[shown - 1]);
+    flying.forEach(function (f) {
+      var t = clamp(f.t, 0, 1), e = t * t * (3 - 2 * t);
+      var x = f.x + (f.tx - f.x) * e, y = f.y + (f.ty - f.y) * e - Math.sin(e * Math.PI) * 30;
+      ctx.save(); ctx.translate(x + cw / 2, y + ch / 2);
+      if (f.flip) {
+        var kk = Math.abs(Math.cos(e * Math.PI));
+        ctx.scale(Math.max(0.05, kk), 1);
+        if (e < 0.5) C.back(ctx, -cw / 2, -ch / 2, cw, ch, BACK);
+        else C.face(ctx, -cw / 2, -ch / 2, cw, ch, f.card);
+      } else C.face(ctx, -cw / 2, -ch / 2, cw, ch, f.card);
+      ctx.restore();
+    });
+    // evidenze: hint e cursore tastiera
+    if (hintMark && performance.now() < hintMark.until) {
+      if (hintMark.draw) outline(geo.stock.x, geo.stock.y, cw, ch, '#2fd47a');
+      else if (cols[hintMark.col].length) {
+        var hp = cardPos(hintMark.col, cols[hintMark.col].length - 1);
+        outline(hp.x, hp.y, cw, ch, '#2fd47a');
+        outline(geo.waste.x, geo.waste.y, cw, ch, '#ffd54a', true);
+      }
+    }
+    if (kbActive && playing) {
+      var cp = cols[cursorCol].length ? cardPos(cursorCol, cols[cursorCol].length - 1) : cardPos(cursorCol, 0);
+      outline(cp.x, cp.y, cw, ch, '#ffffff');
+    }
+    particles.forEach(function (pt) {
+      ctx.save(); ctx.globalAlpha = clamp(pt.life, 0, 1);
+      ctx.fillStyle = pt.col; ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    });
+    // tabellone delle buche (schermi larghi)
+    var holes = COURSES[course].holes;
+    if (holes > 1 && W > 700) {
+      var bw2 = 26, x0 = W / 2 - (holes * bw2) / 2;
+      ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (var h = 0; h < holes; h++) {
+        var x = x0 + h * bw2, cur = h === card.length && !between;
+        ctx.fillStyle = cur ? 'rgba(255,255,255,.24)' : 'rgba(0,0,0,.24)';
+        ctx.beginPath(); ctx.roundRect(x + 2, 12, bw2 - 4, 34, 6); ctx.fill();
+        ctx.font = '700 9px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.6)';
+        ctx.fillText(String(h + 1), x + bw2 / 2, 21);
+        ctx.font = '800 13px system-ui, sans-serif';
+        ctx.fillStyle = h < card.length ? '#fff' : 'rgba(255,255,255,.35)';
+        ctx.fillText(h < card.length ? String(card[h]) : '–', x + bw2 / 2, 36);
+      }
+      ctx.restore();
+    }
+  }
+
+  var lastT = 0;
+  function loop(t) {
+    requestAnimationFrame(loop);
+    var dt = Math.min(0.05, (t - lastT) / 1000 || 0); lastT = t;
+    if (state === 'playing' && !between) {
+      time += dt;
+      if (Math.floor(time) !== loop._sec) {
+        loop._sec = Math.floor(time);
+        if (Math.floor(time) % 5 === 0) save();
+      }
+    }
+    flying.forEach(function (f) { f.t += dt * 4.2; });
+    flying = flying.filter(function (f) { return f.t < 1; });
+    particles.forEach(function (pt) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 520 * dt; pt.life -= dt; });
+    particles = particles.filter(function (pt) { return pt.life > 0; });
+    draw();
+  }
+
+  // ── input puntatore ──
+  var inRect = function (p, x, y, w, h) { return p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h; };
+  canvas.addEventListener('pointerdown', function (e) {
+    if (state !== 'playing' || between) return;
+    kbActive = false;
+    var p = { x: e.clientX, y: e.clientY };
+    if (inRect(p, geo.stock.x, geo.stock.y, geo.cw, geo.ch)) { draw1(); e.preventDefault(); return; }
+    if (inRect(p, geo.waste.x, geo.waste.y, geo.cw, geo.ch)) {
+      showMsg('Open card: ' + cardName(top()) + '. Play a ' + neededRanks().join(' or a ') + '.' +
+        (top().r === 13 && rule === 0 ? ' Aces connect only in Easy rules.' : ''));
+      e.preventDefault(); return;
+    }
+    for (var i = 0; i < 7; i++) {
+      if (!cols[i].length) continue;
+      var q = cardPos(i, cols[i].length - 1);
       if (p.x >= q.x && p.x <= q.x + geo.cw && p.y >= geo.y0 && p.y <= q.y + geo.ch) {
-        if (fits(col[col.length - 1], top())) return play(i);
-        PP.floatText(top().r === 13 && rule === 0 ? 'Nothing goes on a King' : 'Needs one higher or lower', q.x + geo.cw / 2, q.y - 4, '#ffd0d0', 13);
-        sfx.tone(170, 0.06, 'square', 0.05);
+        cursorCol = i;
+        play(i);
+        e.preventDefault();
         return;
       }
     }
-  }
-  function keyDown(code) {
-    if (code === 'KeyZ' || code === 'Backspace') undo();
-    else if (code === 'Space' || code === 'KeyD') draw1();
-    else if (code === 'Enter' && btns.end) endHole();
-  }
-  function update(dt) {
-    if (!between) time += dt;
-    for (const f of flying) f.t += dt * 4.2;
-    flying = flying.filter(f => f.t < 1);
-  }
-
-  function demo(n) {
-    start();
-    const steps = [0, 10, 18, 4][n];
-    for (let k = 0; k < steps; k++) { const pl = playable(); if (pl.length) play(pl[0]); else draw1(); if (between) break; }
-    if (n === 2 && !between) { card = [3, 0]; total = 3; hole = 2; }
-    flying = []; PP.clearFx(); time = [0, 70, 140, 20][n];
-  }
-
-  function icon(c, S) {
-    A.table(c, S, S, FELT, { material: 'grass', scale: 0.8, vignette: 0.6 });
-    const w = S * 0.2, h = w * 1.4;
-    for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) C.face(c, S * 0.17 + i * w * 1.12, S * 0.1 + k * h * 0.3, w, h, { r: [4, 9, 12, 2, 6, 10, 13, 8, 5][i * 3 + k], s: (i + k) % 4 });
-    // bandierina
-    c.strokeStyle = '#f4f1ea'; c.lineWidth = S * 0.018; c.beginPath(); c.moveTo(S * 0.72, S * 0.9); c.lineTo(S * 0.72, S * 0.58); c.stroke();
-    c.fillStyle = '#e8413c'; c.beginPath(); c.moveTo(S * 0.72, S * 0.58); c.lineTo(S * 0.86, S * 0.63); c.lineTo(S * 0.72, S * 0.68); c.fill();
-    A.shadow(c, S * 0.72, S * 0.9, S * 0.06, S * 0.02, 0.5);
-    C.face(c, S * 0.26, S * 0.6, w * 1.05, h * 1.05, { r: 7, s: 1 });
-  }
-
-  PP.run({
-    id: GAME_ID,
-    title: 'Golf Solitaire',
-    intro: 'Play cards one higher or one lower than the open card to clear seven columns.\nEach deal is a hole: fewer cards left means fewer strokes.',
-    stats: () => { const b = store.get(`best-${course}-${rule}`, null); return [{ label: 'Best', value: b === null ? '–' : b, hi: true }, { label: 'Games', value: store.get('played', 0) }]; },
-    choices: () => [
-      { label: 'Course', style: 'cards', value: course, options: COURSES, onChange: i => { course = i; store.set('course', i); PP.showMain(); } },
-      { label: 'Rules', value: rule, options: RULES, descs: ['Nothing can be played on a King', 'Kings and Aces connect'], onChange: i => { rule = i; store.set('rule', i); PP.showMain(); } },
-    ],
-    pauseText: () => `Hole ${card.length + 1} · total ${total}`,
-    init() { course = store.get('course', 1); rule = store.get('rule', 0); },
-    start, update, draw, pointerDown, keyDown, demo, icon,
   });
+
+  // ── tastiera ──
+  function describeColumn(i) {
+    return cols[i].length
+      ? 'Column ' + (i + 1) + ': ' + cardName(colTop(i)) + ' on top, ' + cols[i].length + ' cards.'
+      : 'Column ' + (i + 1) + ' is clear.';
+  }
+  document.addEventListener('keydown', function (e) {
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT') return;
+    if (state === 'menu') return;
+    if (e.code === 'KeyM') { toggleSound(); return; }
+    if (state === 'paused') { if (e.code === 'Escape' || e.code === 'KeyP') resume(); return; }
+    if (state !== 'playing') return;
+    var handled = true;
+    if (e.code === 'Escape' || e.code === 'KeyP') pause();
+    else if (e.code === 'KeyZ' || e.code === 'Backspace') undo();
+    else if (e.code === 'KeyH') showHint();
+    else if (e.code === 'KeyD') draw1();
+    else if (e.code === 'Space') { if (tag === 'BUTTON') handled = false; else draw1(); }
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+      kbActive = true;
+      cursorCol = (cursorCol + (e.code === 'ArrowLeft' ? 6 : 1)) % 7;
+      announce(describeColumn(cursorCol) + ' Open card ' + cardName(top()) + '.');
+    } else if (e.code === 'Enter') {
+      if (tag === 'BUTTON') handled = false;
+      else if (canFinish()) endHole();
+      else { kbActive = true; play(cursorCol); }
+    } else if (/^Digit[1-7]$/.test(e.code)) {
+      kbActive = true;
+      cursorCol = Number(e.code.slice(5)) - 1;
+      play(cursorCol);
+    } else handled = false;
+    if (handled) e.preventDefault();
+  });
+
+  // ── HUD / messaggi / pannelli ──
+  function updateHud() {
+    if (!cols) return;
+    var holes = COURSES[course].holes;
+    $('hud-hole').textContent = 'Hole ' + Math.min(card.length + 1, holes) + ' of ' + holes;
+    $('hud-total').textContent = 'Total ' + total + (rule ? ' · Easy' : '');
+    $('hud-table').textContent = left() + ' on table · ' + stock.length + ' in deck';
+    $('btn-undo').disabled = !history.length || between;
+    $('btn-draw').disabled = !stock.length || between;
+    $('btn-finish').disabled = !canFinish();
+  }
+  function showMsg(text) {
+    msgEl.textContent = text; msgEl.classList.remove('hidden');
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(function () { msgEl.classList.add('hidden'); }, 3600);
+  }
+  function announce(text) { srEl.textContent = text; }
+  var panelCb = {};
+  function showPanel(eyebrow, title, text, primaryLabel, primaryCb, secondaryLabel, secondaryCb) {
+    $('ov-title').textContent = eyebrow;
+    $('ov-name').textContent = title;
+    $('ov-text').textContent = text;
+    var bp = $('ov-primary'), bs = $('ov-secondary');
+    bp.textContent = primaryLabel; panelCb.primary = primaryCb;
+    if (secondaryLabel) { bs.textContent = secondaryLabel; bs.classList.remove('hidden'); panelCb.secondary = secondaryCb; }
+    else bs.classList.add('hidden');
+    overlayEl.classList.remove('hidden');
+    bp.focus();
+  }
+  $('ov-primary').addEventListener('click', function () { if (panelCb.primary) panelCb.primary(); });
+  $('ov-secondary').addEventListener('click', function () { if (panelCb.secondary) panelCb.secondary(); });
+  $('ov-menu').addEventListener('click', toMenu);
+
+  function pause() {
+    if (state !== 'playing') return;
+    state = 'paused'; save();
+    showPanel('Paused', 'Golf Solitaire',
+      COURSES[course].label + ' · ' + RULES[rule] + ' · Hole ' + (card.length + 1) + ' of ' +
+      COURSES[course].holes + '\nTotal ' + total + ' · ' + left() + ' on table · ' + fmt(time),
+      'Resume', resume, 'Restart round', function () { freshRound(course, false); });
+  }
+  function resume() { if (state !== 'paused') return; state = 'playing'; overlayEl.classList.add('hidden'); updateHud(); }
+  function toMenu() {
+    if (state !== 'menu') save();
+    state = 'menu';
+    overlayEl.classList.add('hidden');
+    hudEl.classList.add('hidden'); cornerEl.classList.add('hidden'); barEl.classList.add('hidden');
+    msgEl.classList.add('hidden');
+    refreshStart();
+    startEl.classList.remove('hidden');
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden && state === 'playing') pause(); });
+  window.addEventListener('blur', function () { if (state === 'playing') pause(); });
+
+  function toggleSound() {
+    muted = !muted; store.set('muted', muted); paintSound();
+    if (!muted) tone(660, 0.06, 'triangle', 0.07);
+  }
+  function paintSound() {
+    var b = $('btn-sound');
+    b.setAttribute('aria-pressed', String(!muted));
+    b.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on');
+  }
+  $('btn-sound').addEventListener('click', function (e) { toggleSound(); e.currentTarget.blur(); });
+  $('btn-pause').addEventListener('click', function (e) { pause(); e.currentTarget.blur(); });
+  $('btn-undo').addEventListener('click', function (e) { undo(); e.currentTarget.blur(); });
+  $('btn-hint').addEventListener('click', function (e) { showHint(); e.currentTarget.blur(); });
+  $('btn-draw').addEventListener('click', function (e) { draw1(); e.currentTarget.blur(); });
+  $('btn-finish').addEventListener('click', function (e) { if (canFinish()) endHole(); e.currentTarget.blur(); });
+
+  // ── schermata iniziale ──
+  function refreshStart() {
+    $('btn-rule-0').setAttribute('aria-pressed', String(rule === 0));
+    $('btn-rule-1').setAttribute('aria-pressed', String(rule === 1));
+    $('rule-desc').textContent = rule === 0
+      ? 'Nothing can be played on a King.'
+      : 'Kings and Aces connect: play an Ace on a King and back.';
+    var sv = loadSave(), bc = $('btn-continue');
+    if (sv) {
+      bc.textContent = 'Continue ' + COURSES[sv.course].label + ' — hole ' +
+        Math.min((sv.card || []).length + 1, COURSES[sv.course].holes) + ' of ' +
+        COURSES[sv.course].holes + ', total ' + (sv.total || 0);
+      bc.classList.remove('hidden');
+    } else bc.classList.add('hidden');
+    var bests = [];
+    COURSES.forEach(function (c, i) {
+      var b = store.get('best-' + i + '-' + rule, null);
+      if (b !== null) bests.push(c.label + ' ' + b);
+    });
+    var played = store.get('played', 0);
+    $('record').textContent = bests.length
+      ? 'Best (' + RULES[rule] + '): ' + bests.join(' · ') + (played ? ' · Rounds: ' + played : '')
+      : 'Tip: count your options before drawing — a long run saves deck cards.';
+  }
+  [0, 1, 2].forEach(function (i) {
+    $('btn-course-' + i).addEventListener('click', function () { freshRound(i, true); });
+  });
+  [0, 1].forEach(function (i) {
+    $('btn-rule-' + i).addEventListener('click', function () {
+      rule = i; store.set('rule', rule); refreshStart();
+      tone(660, 0.05, 'triangle', 0.06);
+    });
+  });
+  $('btn-continue').addEventListener('click', continueGame);
+
+  // ── disposizioni per screenshot e prove ──
+  function rng(seed) { var s = seed >>> 0; return function () { s = (s * 1103515245 + 12345) >>> 0; return ((s >>> 16) & 0x7fff) / 0x8000; }; }
+  function arrange(n) {
+    suppressSave = true;
+    course = n === 2 ? 2 : 1; rule = 0;
+    if (n === 4 || n === 5) {
+      // 4: una carta da liberare tutto · 5: bloccato, mazzo vuoto
+      card = []; total = 0; time = 65; history = []; flying = []; particles = []; hintMark = null;
+      between = false; pendingNext = false;
+      if (n === 4) {
+        cols = [[{ r: 9, s: 1 }], [], [], [], [], [], []];
+        stock = [{ r: 5, s: 0 }, { r: 3, s: 2 }];
+        waste = [{ r: 8, s: 0 }];
+      } else {
+        cols = [[{ r: 13, s: 0 }], [{ r: 4, s: 1 }], [{ r: 9, s: 3 }], [], [], [], []];
+        stock = [];
+        waste = [{ r: 13, s: 2 }];
+      }
+      enterGame(); updateHud();
+      return;
+    }
+    var seeds = [0, 1234, 8812, 30210], steps = [0, 10, 18, 4], times = [0, 70, 140, 20];
+    card = n === 2 ? [3, 0, -2] : [];
+    total = n === 2 ? 1 : 0;
+    time = times[n] || 0;
+    deal(rng(seeds[n] || 1234));
+    state = 'playing';
+    for (var k = 0; k < (steps[n] || 0); k++) {
+      var chain = bestChain();
+      if (chain.length) play(chain[0]);
+      else if (stock.length) draw1();
+      else break;
+      if (between) break;
+    }
+    flying = []; particles = []; hintMark = null;
+    enterGame(); updateHud();
+    if (n === 3) showHint();
+  }
+  window.__golf = {
+    arrange: arrange,
+    state: function () {
+      return {
+        state: state, course: course, rule: rule, card: card.slice(), total: total,
+        time: Math.floor(time), between: between, pendingNext: pendingNext,
+        cols: cols.map(function (c) { return c.map(function (x) { return [x.r, x.s]; }); }),
+        stock: stock.map(function (x) { return [x.r, x.s]; }),
+        waste: waste.map(function (x) { return [x.r, x.s]; }),
+        left: left(), playable: playable(), canFinish: canFinish(),
+        history: history.length, hint: bestChain()
+      };
+    },
+    geo: function () { return { cw: geo.cw, ch: geo.ch, x0: geo.x0, y0: geo.y0, gap: geo.gap, step: geo.step, side: geo.side }; },
+    cardXY: function (i) {
+      var p = cardPos(i, Math.max(0, cols[i].length - 1));
+      return { x: p.x + geo.cw / 2, y: p.y + geo.ch / 2 };
+    },
+    stockXY: function () { return { x: geo.stock.x + geo.cw / 2, y: geo.stock.y + geo.ch / 2 }; },
+    wasteXY: function () { return { x: geo.waste.x + geo.cw / 2, y: geo.waste.y + geo.ch / 2 }; }
+  };
+
+  // ── avvio ──
+  course = clamp(store.get('course', 1), 0, 2);
+  rule = clamp(store.get('rule', 0), 0, 1);
+  card = []; total = 0; time = 0;
+  deal(rng(8812));
+  resize(); paintSound(); refreshStart(); updateHud();
+  requestAnimationFrame(loop);
 })();
