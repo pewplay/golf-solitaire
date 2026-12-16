@@ -3,12 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#234d2c">
+  <meta name="theme-color" content="#2b6a35">
   <title>Golf Solitaire</title>
   <script src="ui/pewplay-theme.js"></script>
   <link rel="stylesheet" href="ui/pewplay-ui.css">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="ui/pewplay-estetica.css">
 </head>
 <body>
   <!-- Original PewPlay mark: three card columns, an open card and the
@@ -40,14 +39,28 @@
     <canvas id="game" role="img" aria-label="Golf Solitaire table: seven columns of five face-up cards, with the deck and the open card below. Tap a column card that is one rank higher or lower than the open card, or tap the deck to draw."></canvas>
     <p id="sr-status" class="sr-only" aria-live="polite"></p>
 
-    <div id="hud" class="hidden">
-      <span id="hud-hole" class="chip">Hole 1 of 3</span>
-      <span id="hud-total" class="chip">Total 0</span>
-      <span id="hud-table" class="chip">35 on table</span>
+    <div id="hud-mode" class="hidden">
+      <div class="mode-name" id="hud-mode-name">Short course</div>
+      <div class="mode-sub" id="hud-mode-sub">One rank up or down</div>
     </div>
 
-    <div id="corner" class="hidden">
-      <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
+    <div id="scoreboard" class="hidden" aria-live="off">
+      <div class="sb-main">
+        <div class="sb-name">Total strokes</div>
+        <div class="sb-score" id="hud-total">0</div>
+      </div>
+      <div class="sb-side">
+        <span class="sb-label" id="hud-hole">Hole 1 of 3</span>
+        <span class="sb-bar"><i id="hud-bar"></i></span>
+        <span class="sb-label" id="hud-table">35 on table · 16 in deck</span>
+      </div>
+    </div>
+
+    <div class="topbar">
+      <button id="btn-fullscreen" class="pp-iconbtn" type="button" aria-label="Enter fullscreen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btn-pause" class="pp-iconbtn hidden" type="button" aria-label="Pause">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
       </button>
       <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
@@ -70,7 +83,7 @@
           <svg class="pp-icon" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-golf"/></svg>
           <div>
             <h1 id="start-title" class="pp-start-title">Golf Solitaire</h1>
-            <p class="pp-start-lead">Clear seven columns by playing cards one rank up or down. Each deal is a hole: fewer cards left means fewer strokes.</p>
+            <p class="pp-start-lead">Seven columns on the fairway: play cards one rank up or down onto the open card. Each deal is a hole — fewer cards left, fewer strokes.</p>
           </div>
         </header>
 
@@ -129,6 +142,5 @@
 
   <script src="cards.js"></script>
   <script src="game.js"></script>
-  <script src="ui/pewplay-estetica.js"></script>
 </body>
 </html>

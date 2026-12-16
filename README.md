@@ -2,7 +2,7 @@
 
 ▶ **[Play Golf Solitaire on PewPlay](https://www.pewplay.com/golf-solitaire/)** — free, in your browser, no download.
 
-Clear seven columns by playing cards one rank up or down, and finish each hole with as few strokes as possible. Free in your browser.
+Clear seven columns on the fairway by playing cards one rank up or down, and finish each hole with as few strokes as possible. Free in your browser.
 
 ## How to play
 
@@ -12,16 +12,18 @@ Clear seven columns by playing cards one rank up or down, and finish each hole w
 - In Classic rules only a Queen can be played on a King. In Easy rules Kings and Aces also connect, both ways.
 - The hole ends when the table is clear or the deck is empty and nothing fits: press Finish hole. Cards left are your strokes; a cleared table scores minus the cards left in the deck.
 - Use Undo to take back plays and draws, and Hint to see the longest run you can make right now.
+- The big scoreboard at the top shows your total strokes and the hole you are on; Undo, Hint, Draw and Finish hole sit in the cream bar at the bottom.
 
 | Input | Action |
 |---|---|
 | Tap / click | Play a column card, or tap the deck to draw |
 | 1–7 | Play the bottom card of that column |
 | ← → + Enter | Choose a column and play it |
-| Space / D | Draw from the deck |
-| Z | Undo |
-| H | Hint: longest run available |
-| Esc / P | Pause |
+| Draw button / Space / D | Draw from the deck |
+| Undo button / Z | Undo |
+| Hint button / H | Hint: longest run available |
+| Red button, top right | Fullscreen on/off, also from the menu |
+| Esc / P | Pause (in fullscreen, Esc leaves fullscreen) |
 | M | Sound on / off |
 
 ## Run it locally
