@@ -9,14 +9,19 @@
 //  Nuovi: guscio pp-start/pp-panel, tema chiaro/scuro, Continue con
 //  salvataggio automatico, Hint che cerca la catena più lunga,
 //  tastiera completa, mosse invalide spiegate, pausa vera.
+//  Shell: fairway a strisce, zero barre: percorso in alto a sinistra,
+//  scoreboard colpi totali in alto al centro, fullscreen rosso +
+//  pausa/audio in alto a destra (anche nel menu), barra azioni crema
+//  in basso. Carte toccate direttamente (anche il mazzo).
 // ================================================================
 (function () {
   'use strict';
   var C = window.Cards;
   var $ = function (id) { return document.getElementById(id); };
   var canvas = $('game'), ctx = canvas.getContext('2d');
-  var startEl = $('start'), overlayEl = $('overlay'), hudEl = $('hud'),
-      cornerEl = $('corner'), barEl = $('bar'), msgEl = $('msg'), srEl = $('sr-status');
+  var startEl = $('start'), overlayEl = $('overlay'), hudEl = $('hud-mode'),
+      scoreEl = $('scoreboard'), barEl = $('bar'), msgEl = $('msg'), srEl = $('sr-status'),
+      btnPause = $('btn-pause'), btnFs = $('btn-fullscreen');
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   var COURSES = [
@@ -25,7 +30,7 @@
     { label: 'Full round', holes: 9 }
   ];
   var RULES = ['Classic', 'Easy'];
-  var BACK = '#1f5f8f';
+  var BACK = '#1e6b3a';
 
   // ── salvataggi (prefisso gioco; vecchie chiavi intatte) ──
   var store = {
@@ -121,7 +126,7 @@
   function enterGame() {
     state = 'playing';
     startEl.classList.add('hidden'); overlayEl.classList.add('hidden');
-    hudEl.classList.remove('hidden'); cornerEl.classList.remove('hidden'); barEl.classList.remove('hidden');
+    hudEl.classList.remove('hidden'); scoreEl.classList.remove('hidden'); btnPause.classList.remove('hidden'); barEl.classList.remove('hidden');
     cursorCol = 0; kbActive = false;
     layout(); updateHud();
   }
@@ -286,7 +291,7 @@
     if (reduced) return;
     for (var i = 0; i < 60; i++) particles.push({
       x: W / 2, y: H * 0.32, vx: (Math.random() - 0.5) * 520, vy: -Math.random() * 420 - 60,
-      life: 1.3 + Math.random(), col: ['#8bd450', '#ffffff', '#ffd54a', '#ff6b8b'][i % 4]
+      life: 1.3 + Math.random(), col: ['#8bd450', '#fffdf4', '#ffd54a', '#e8413c'][i % 4]
     });
   }
 
@@ -343,12 +348,17 @@
 
   // ── geometria (originale, con spazio per HUD e barra azioni) ──
   function layout() {
-    var topPad = 64, bottomPad = 86, pad = 10;
+    /* reserve the HUD row(s) on top and the cream action bar below:
+       the columns never slide under either */
+    var portrait = W <= 640;
+    var topPad = portrait ? 152 : (H <= 520 ? 82 : 118);
+    var bottomPad = H <= 520 && !portrait ? 70 : 92;
+    var pad = Math.max(12, Math.min(40, W * 0.03));
     var side = W / H > 1.7;               // telefono in orizzontale: mazzo a lato
     var st = W / H < 0.8 ? 0.4 : 0.3;
     var cw;
-    if (side) cw = Math.min((W - pad * 2) / 9.0, (H - topPad - bottomPad) / (1.4 * (1 + 4 * st)), 104);
-    else cw = Math.min((W - pad * 2) / 7.3, (H - topPad - bottomPad) / (1.4 * (1 + 4 * st) + 1.4 * 1.35), 104);
+    if (side) cw = Math.min((W - pad * 2) / 9.0, (H - topPad - bottomPad) / (1.4 * (1 + 4 * st)), 118);
+    else cw = Math.min((W - pad * 2) / 7.3, (H - topPad - bottomPad) / (1.4 * (1 + 4 * st) + 1.4 * 1.35), 118);
     cw = Math.max(28, cw);
     var ch = cw * 1.4;
     var avail = side ? W - pad * 2 - cw * 1.6 : W - pad * 2;
@@ -401,10 +411,24 @@
     if (light) { g.addColorStop(0, '#4a9a58'); g.addColorStop(1, '#2b6a35'); }
     else { g.addColorStop(0, '#2b6a35'); g.addColorStop(1, '#17351f'); }
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    // strisce da fairway
-    ctx.save(); ctx.globalAlpha = light ? 0.07 : 0.09; ctx.fillStyle = '#ffffff';
+    // strisce da fairway falciato
+    ctx.save(); ctx.globalAlpha = light ? 0.08 : 0.1; ctx.fillStyle = '#ffffff';
     var bw = Math.max(46, W / 14);
     for (var bx = 0; bx < W; bx += bw * 2) ctx.fillRect(bx, 0, bw, H);
+    ctx.restore();
+    // rough scuro ai bordi + linea crema, come il bordo del campo
+    ctx.save();
+    ctx.strokeStyle = light ? 'rgba(20,60,28,.5)' : 'rgba(0,0,0,.45)';
+    ctx.lineWidth = Math.max(10, Math.min(20, W * 0.016));
+    ctx.strokeRect(ctx.lineWidth / 2, ctx.lineWidth / 2, W - ctx.lineWidth, H - ctx.lineWidth);
+    ctx.strokeStyle = 'rgba(255,253,244,.4)'; ctx.lineWidth = 2;
+    var inset = Math.max(10, Math.min(20, W * 0.016)) + 5;
+    ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2);
+    // bunker di sabbia negli angoli bassi
+    ctx.fillStyle = light ? 'rgba(238,220,170,.75)' : 'rgba(214,192,140,.5)';
+    [[W * 0.06, H * 0.97, W * 0.13], [W * 0.95, H * 0.98, W * 0.11]].forEach(function (b) {
+      ctx.beginPath(); ctx.ellipse(b[0], b[1], b[2], b[2] * 0.32, 0, 0, Math.PI * 2); ctx.fill();
+    });
     ctx.restore();
     if (!cols) return;
     layout();
@@ -478,23 +502,6 @@
       ctx.save(); ctx.globalAlpha = clamp(pt.life, 0, 1);
       ctx.fillStyle = pt.col; ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     });
-    // tabellone delle buche (schermi larghi)
-    var holes = COURSES[course].holes;
-    if (holes > 1 && W > 700) {
-      var bw2 = 26, x0 = W / 2 - (holes * bw2) / 2;
-      ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (var h = 0; h < holes; h++) {
-        var x = x0 + h * bw2, cur = h === card.length && !between;
-        ctx.fillStyle = cur ? 'rgba(255,255,255,.24)' : 'rgba(0,0,0,.24)';
-        ctx.beginPath(); ctx.roundRect(x + 2, 12, bw2 - 4, 34, 6); ctx.fill();
-        ctx.font = '700 9px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.6)';
-        ctx.fillText(String(h + 1), x + bw2 / 2, 21);
-        ctx.font = '800 13px system-ui, sans-serif';
-        ctx.fillStyle = h < card.length ? '#fff' : 'rgba(255,255,255,.35)';
-        ctx.fillText(h < card.length ? String(card[h]) : '–', x + bw2 / 2, 36);
-      }
-      ctx.restore();
-    }
   }
 
   var lastT = 0;
@@ -550,6 +557,7 @@
     if (tag === 'INPUT') return;
     if (state === 'menu') return;
     if (e.code === 'KeyM') { toggleSound(); return; }
+    if (e.code === 'Escape' && fsElement()) return; // Esc exits fullscreen, no pause/resume
     if (state === 'paused') { if (e.code === 'Escape' || e.code === 'KeyP') resume(); return; }
     if (state !== 'playing') return;
     var handled = true;
@@ -578,8 +586,11 @@
   function updateHud() {
     if (!cols) return;
     var holes = COURSES[course].holes;
+    $('hud-mode-name').textContent = COURSES[course].label + ' · ' + RULES[rule];
+    $('hud-mode-sub').textContent = rule ? 'Kings & Aces connect' : 'One rank up or down';
     $('hud-hole').textContent = 'Hole ' + Math.min(card.length + 1, holes) + ' of ' + holes;
-    $('hud-total').textContent = 'Total ' + total + (rule ? ' · Easy' : '');
+    $('hud-total').textContent = total;
+    $('hud-bar').style.width = (card.length / holes * 100) + '%';
     $('hud-table').textContent = left() + ' on table · ' + stock.length + ' in deck';
     $('btn-undo').disabled = !history.length || between;
     $('btn-draw').disabled = !stock.length || between;
@@ -620,13 +631,16 @@
     if (state !== 'menu') save();
     state = 'menu';
     overlayEl.classList.add('hidden');
-    hudEl.classList.add('hidden'); cornerEl.classList.add('hidden'); barEl.classList.add('hidden');
+    hudEl.classList.add('hidden'); scoreEl.classList.add('hidden'); btnPause.classList.add('hidden'); barEl.classList.add('hidden');
     msgEl.classList.add('hidden');
     refreshStart();
     startEl.classList.remove('hidden');
   }
+  var fsGuardUntil = 0;
   document.addEventListener('visibilitychange', function () { if (document.hidden && state === 'playing') pause(); });
-  window.addEventListener('blur', function () { if (state === 'playing') pause(); });
+  window.addEventListener('blur', function () {
+    if (state === 'playing' && performance.now() > fsGuardUntil) pause();
+  });
 
   function toggleSound() {
     muted = !muted; store.set('muted', muted); paintSound();
@@ -639,6 +653,34 @@
   }
   $('btn-sound').addEventListener('click', function (e) { toggleSound(); e.currentTarget.blur(); });
   $('btn-pause').addEventListener('click', function (e) { pause(); e.currentTarget.blur(); });
+  // fullscreen: red button inside the game, also in the menu.
+  // iPhone Safari has no element fullscreen: button hidden.
+  // If the request is refused (iframe without allowfullscreen) it hides.
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsSupported() {
+    var el = document.documentElement;
+    return !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+              (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  function syncFs() { btnFs.setAttribute('aria-label', fsElement() ? 'Exit fullscreen' : 'Enter fullscreen'); }
+  if (!fsSupported()) btnFs.classList.add('hidden');
+  document.addEventListener('fullscreenchange', function () { fsGuardUntil = performance.now() + 800; syncFs(); });
+  document.addEventListener('webkitfullscreenchange', function () { fsGuardUntil = performance.now() + 800; syncFs(); });
+  btnFs.addEventListener('click', function (e) {
+    e.currentTarget.blur(); fsGuardUntil = performance.now() + 800;
+    try {
+      var pr;
+      if (fsElement()) pr = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+      else {
+        var el = document.documentElement;
+        pr = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      }
+      if (pr && pr.catch) pr.catch(function () { btnFs.classList.add('hidden'); });
+    } catch (err) { btnFs.classList.add('hidden'); }
+  });
+  [btnFs, btnPause, $('btn-sound')].forEach(function (b) {
+    b.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  });
   $('btn-undo').addEventListener('click', function (e) { undo(); e.currentTarget.blur(); });
   $('btn-hint').addEventListener('click', function (e) { showHint(); e.currentTarget.blur(); });
   $('btn-draw').addEventListener('click', function (e) { draw1(); e.currentTarget.blur(); });
