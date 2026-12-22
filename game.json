@@ -1,9 +1,10 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Golf Solitaire",
-  "description": "Clear seven columns on the fairway by playing cards one rank up or down, and finish each hole with as few strokes as possible. Free in your browser.",
-  "about": "Golf Solitaire deals 35 cards face up on a mown fairway in seven columns of five, with the rest of the deck beside one open card. Play the bottom card of any column that is exactly one rank higher or lower than the open card, whatever its suit, and chain runs together: a 7 takes a 6 or an 8, that card takes the next, and so on. When nothing fits, draw from the deck.\n\nEach deal is a hole of golf. The cards left on the table when you run out are your strokes, so lower is better — and clearing all seven columns turns the cards still in the deck into minus strokes. Play a single Quick hole, a Short course of three, or a Full round of nine on the scorecard. In Classic rules a King can only be covered by a Queen; Easy rules also let Kings and Aces connect.\n\nUndo as often as you like within a hole, ask the Hint for the longest run available, and leave whenever you want: the round is saved automatically and Continue picks it up where you stopped. The scoreboard at the top counts your total strokes and the hole you are on, and the red button at the top right switches fullscreen on and off from inside the game, in the menu too.",
-  "howToPlay": "- Tap the bottom card of a column to play it on the open card. It must be exactly one rank higher or lower, in any suit.\n- Chain cards together: each card you play becomes the new open card, so look for long runs before drawing.\n- When nothing fits, tap the deck (or the Draw button) to turn over a new open card. There are 16 cards in the deck each hole.\n- In Classic rules only a Queen can be played on a King. In Easy rules Kings and Aces also connect, both ways.\n- The hole ends when the table is clear or the deck is empty and nothing fits: press Finish hole. Cards left are your strokes; a cleared table scores minus the cards left in the deck.\n- Use Undo to take back plays and draws, and Hint to see the longest run you can make right now.\n- The big scoreboard at the top shows your total strokes; Undo, Hint, Draw and Finish hole sit in the cream bar at the bottom.",
+  "seoTitle": "Golf Solitaire: Free Card Game Online",
+  "description": "Golf Solitaire free online: clear seven columns by playing cards one rank up or down and finish each hole in as few strokes as possible.",
+  "about": "Golf Solitaire deals 35 cards face up on a mown fairway in seven columns of five, with the rest of the deck beside one open card. Play the bottom card of any column that is exactly one rank higher or lower than the open card, whatever its suit, and chain runs together: a 7 takes a 6 or an 8, that card takes the next, and so on. When nothing fits, draw from the deck.\n\nEach deal is a hole of golf. The cards left on the table when you run out are your strokes, so lower is better — and clearing all seven columns turns the cards still in the deck into minus strokes. Play a single Quick hole, a Short course of three, or a Full round of nine on the scorecard. In Classic rules a King can only be covered by a Queen; Easy rules also let Kings and Aces connect.\n\nUndo as often as you like within a hole, ask the Hint for the longest run available, and leave whenever you want: the round is saved automatically and Continue picks it up where you stopped. The scoreboard at the top counts your total strokes and the hole you are on.",
+  "howToPlay": "Golf Solitaire is a card game where you clear seven columns of cards to get the lowest score. Tap the bottom card of a column if it is exactly one rank above or below the open card, in any suit. That card becomes the new open card, so build long chains. When nothing fits, draw from the 16 cards in the deck. Classic rules allow only a Queen on a King; Easy rules also connect Kings and Aces both ways.\n\nThe hole ends when the table is clear or the deck is empty with no moves. Press Finish hole. Remaining cards are your strokes, while a cleared table scores minus the cards left in the deck. Play one, three or nine holes. Undo and Hint help you plan, and rounds save automatically.",
   "controls": [
     {
       "input": "Tap / click",
@@ -46,8 +47,7 @@
     "Before drawing, scan all seven columns: playing cards in the right order can turn one card into a run of five or six.",
     "A column with many cards is worth more than a short one. When two cards both fit, prefer the taller column.",
     "Kings are dead ends in Classic rules unless a Queen is open. Keep a Queen available, or switch to Easy rules where Aces connect.",
-    "Every card you leave in the deck is a minus stroke if you clear the table, so long runs early are worth more than they look.",
-    "On a phone, tap the red button top right for fullscreen; tap it again to come back out."
+    "Every card you leave in the deck is a minus stroke if you clear the table, so long runs early are worth more than they look."
   ],
   "faq": [
     {
@@ -72,7 +72,7 @@
     },
     {
       "question": "Can I play Golf Solitaire on a phone or tablet?",
-      "answer": "Yes. Tap a column card to play it or tap the deck to draw — no extra buttons over the fairway. Landscape gives bigger cards, portrait works too, and the red button at the top right gives you fullscreen."
+      "answer": "Yes. Tap a column card to play it or tap the deck to draw, with no extra buttons over the fairway. Landscape gives bigger cards, and portrait works too."
     },
     {
       "question": "How do I use fullscreen?",
